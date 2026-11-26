@@ -97,6 +97,39 @@ describe('Auth', () => {
     expect(replay.body.error.code).toBe('INVALID_REFRESH_TOKEN');
   });
 
+  it('gives a mobile client the refresh token in the body and rotates it on refresh', async () => {
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'auth@test.dev', password: 'Password123!', client: 'mobile' });
+    const refreshToken = login.body.data.refreshToken;
+    const cookie = login.headers['set-cookie'].find((c) => c.startsWith('bookit_refresh='));
+    expect(refreshToken).toBeTruthy();
+
+    const first = await request(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken, client: 'mobile' });
+    expect(first.status).toBe(200);
+    expect(first.body.data.accessToken).toBeTruthy();
+    expect(first.body.data.refreshToken).not.toBe(refreshToken);
+
+    const replay = await request(app).post('/api/v1/auth/refresh').send({ refreshToken });
+    expect(replay.status).toBe(401);
+    expect(replay.body.error.code).toBe('INVALID_REFRESH_TOKEN');
+
+    const next = await request(app)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', cookie)
+      .send({ refreshToken: first.body.data.refreshToken, client: 'mobile' });
+    expect(next.status).toBe(200);
+  });
+
+  it('never exposes the refresh token in the body to the web client', async () => {
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'auth@test.dev', password: 'Password123!' });
+    expect(login.body.data.refreshToken).toBeUndefined();
+  });
+
   it('logs out and invalidates the refresh token', async () => {
     const login = await request(app)
       .post('/api/v1/auth/login')

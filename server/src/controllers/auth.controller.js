@@ -14,7 +14,11 @@ export const login = asyncHandler(async (req, res) => {
 });
 
 export const refresh = asyncHandler(async (req, res) => {
-  const result = await authService.refresh(req.cookies?.[authService.REFRESH_COOKIE], res);
+  const result = await authService.refresh(
+    req.body.refreshToken ?? req.cookies?.[authService.REFRESH_COOKIE],
+    res,
+    { client: req.body.client },
+  );
   send(res, result);
 });
 

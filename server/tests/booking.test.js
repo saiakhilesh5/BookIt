@@ -289,4 +289,59 @@ describe('Waitlist promotion', () => {
     expect(tier.held).toBe(1); // held for the promoted waiter
     expect(tier.available + tier.sold + tier.held).toBe(tier.capacity);
   });
+
+  it('moves a rejoined user to the back without changing an active duplicate join', async () => {
+    const queueBuyer = await createUser({ email: 'wl-queue-buyer@test.dev' });
+    const first = await createUser({ email: 'wl-queue-first@test.dev' });
+    const second = await createUser({ email: 'wl-queue-second@test.dev' });
+    const queueEvent = await createPublishedEvent(organizer._id, [{ name: 'Solo', price: 20, capacity: 1 }]);
+    const queueTierId = String(queueEvent.tiers[0]._id);
+
+    const hold = await request(app)
+      .post('/api/v1/bookings')
+      .set(auth(queueBuyer))
+      .set('Idempotency-Key', 'wl-queue-buyer-key-0001')
+      .send({ eventId: String(queueEvent._id), tierId: queueTierId, quantity: 1 });
+    expect(hold.status).toBe(201);
+    await request(app)
+      .post(`/api/v1/bookings/${hold.body.data.id}/pay`)
+      .set(auth(queueBuyer))
+      .send({ card: validCard });
+
+    const firstJoin = await request(app)
+      .post(`/api/v1/events/${queueEvent._id}/waitlist`)
+      .set(auth(first))
+      .send({ tierId: queueTierId, quantity: 1 });
+    expect(firstJoin.body.data.position).toBe(1);
+
+    const duplicateJoin = await request(app)
+      .post(`/api/v1/events/${queueEvent._id}/waitlist`)
+      .set(auth(first))
+      .send({ tierId: queueTierId, quantity: 1 });
+    expect(duplicateJoin.body.data.position).toBe(1);
+
+    const secondJoin = await request(app)
+      .post(`/api/v1/events/${queueEvent._id}/waitlist`)
+      .set(auth(second))
+      .send({ tierId: queueTierId, quantity: 1 });
+    expect(secondJoin.body.data.position).toBe(2);
+
+    await request(app)
+      .delete(`/api/v1/events/${queueEvent._id}/waitlist`)
+      .set(auth(first))
+      .send({ tierId: queueTierId });
+
+    const rejoin = await request(app)
+      .post(`/api/v1/events/${queueEvent._id}/waitlist`)
+      .set(auth(first))
+      .send({ tierId: queueTierId, quantity: 1 });
+    expect(rejoin.status).toBe(201);
+    expect(rejoin.body.data.position).toBe(2);
+
+    const myQueue = await request(app).get('/api/v1/waitlist/me').set(auth(first));
+    expect(myQueue.status).toBe(200);
+    expect(myQueue.body.data[0].tierId).toBe(queueTierId);
+    expect(myQueue.body.data[0].event.tiers[0]).toMatchObject({ id: queueTierId, name: 'Solo', price: 20 });
+    expect(myQueue.body.data[0].event.tiers[0]._id).toBeUndefined();
+  });
 });

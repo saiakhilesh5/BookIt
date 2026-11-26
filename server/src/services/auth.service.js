@@ -23,10 +23,19 @@ async function issueTokens(user, res) {
   user.lastLoginAt = new Date();
   await user.save();
   res.cookie(REFRESH_COOKIE, token, refreshCookieOptions());
-  return { accessToken };
+  return { accessToken, refreshToken: token };
 }
 
-export async function register({ name, email, password, role }, res, ip) {
+// Mobile apps have no cookie jar, so they opt in to carrying the refresh token themselves.
+function session(user, tokens, client) {
+  return {
+    user: user.toJSON(),
+    accessToken: tokens.accessToken,
+    ...(client === 'mobile' ? { refreshToken: tokens.refreshToken } : {}),
+  };
+}
+
+export async function register({ name, email, password, role, client }, res, ip) {
   const existing = await User.findOne({ email });
   if (existing) throw ApiError.conflict('An account with this email already exists', 'EMAIL_TAKEN');
 
@@ -37,36 +46,34 @@ export async function register({ name, email, password, role }, res, ip) {
     role,
   });
 
-  const { accessToken } = await issueTokens(user, res);
+  const tokens = await issueTokens(user, res);
   enqueueEmail({
     to: user._id,
     toEmail: user.email,
     template: 'welcome',
     payload: { name: user.name, role: user.role },
   }).catch(() => {});
-  return { user: user.toJSON(), accessToken };
+  return session(user, tokens, client);
 }
 
-export async function login({ email, password }, res) {
+export async function login({ email, password, client }, res) {
   const user = await User.findOne({ email }).select('+passwordHash');
   if (!user || !(await user.checkPassword(password))) {
     throw ApiError.unauthorized('Invalid email or password', 'INVALID_CREDENTIALS');
   }
   if (!user.isActive) throw ApiError.forbidden('This account has been disabled', 'ACCOUNT_DISABLED');
 
-  const { accessToken } = await issueTokens(user, res);
-  return { user: user.toJSON(), accessToken };
+  return session(user, await issueTokens(user, res), client);
 }
 
 // Rotate refresh token: single-use — the old token is invalidated on every refresh.
-export async function refresh(rawToken, res) {
+export async function refresh(rawToken, res, { client } = {}) {
   if (!rawToken) throw ApiError.unauthorized('Refresh token missing', 'NO_REFRESH_TOKEN');
   const user = await User.findOne({ refreshTokenHash: hashToken(rawToken) }).select('+refreshTokenHash');
   if (!user) throw ApiError.unauthorized('Refresh token invalid or already used', 'INVALID_REFRESH_TOKEN');
   if (!user.isActive) throw ApiError.forbidden('This account has been disabled', 'ACCOUNT_DISABLED');
 
-  const { accessToken } = await issueTokens(user, res);
-  return { user: user.toJSON(), accessToken };
+  return session(user, await issueTokens(user, res), client);
 }
 
 export async function logout(userId, res) {

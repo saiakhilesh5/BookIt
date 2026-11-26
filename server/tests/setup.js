@@ -12,16 +12,16 @@ import { signAccessToken } from '../src/utils/tokens.js';
 
 let mongod = null;
 
-// Connect to a real local MongoDB when one is reachable (fast, already running
-// in dev and in CI); otherwise fall back to an embedded mongodb-memory-server.
 export async function initTestDb() {
   if (mongoose.connection.readyState === 1) return;
-  try {
-    await mongoose.connect('mongodb://127.0.0.1:27017/bookit-test', {
+  // Local runs stay isolated; CI may opt into its dedicated Mongo service.
+  const testMongoUri = process.env.TEST_MONGO_URI || (process.env.CI === 'true' ? process.env.MONGO_URI : undefined);
+  if (testMongoUri) {
+    await mongoose.connect(testMongoUri, {
       autoIndex: true,
       serverSelectionTimeoutMS: 1500,
     });
-  } catch {
+  } else {
     const { MongoMemoryServer } = await import('mongodb-memory-server');
     mongod = await MongoMemoryServer.create();
     await mongoose.connect(mongod.getUri('bookit-test'), { autoIndex: true });

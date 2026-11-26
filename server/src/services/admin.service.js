@@ -115,7 +115,11 @@ export async function setUserActive({ targetUserId, isActive, actor, ip }) {
 }
 
 export async function listPendingEvents() {
-  return Event.find({ status: 'pending' }).sort({ createdAt: 1 }).populate({ path: 'organizer', select: 'name email' });
+  const events = await Event.find({ status: 'pending' })
+    .sort({ createdAt: 1 })
+    .populate({ path: 'organizer', select: 'name email' })
+    .lean();
+  return publicize(events);
 }
 
 export async function approveEvent({ eventId, actor, ip }) {

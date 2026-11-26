@@ -1,10 +1,13 @@
 import mongoose from 'mongoose';
+import { mkdir } from 'node:fs/promises';
 import { env } from './env.js';
 import { logger } from '../utils/logger.js';
 
 mongoose.set('strictQuery', true);
 
 async function connectWithFallback() {
+  if (env.EMBEDDED_DB && process.env.EMBEDDED_DB === 'true') return startEmbedded();
+
   try {
     await mongoose.connect(env.MONGO_URI, {
       // Indexes are declared only in the schemas, so a hosted database is unusable
@@ -20,12 +23,16 @@ async function connectWithFallback() {
     logger.warn(`Could not reach MongoDB at ${env.MONGO_URI} (${err.message}). Falling back to embedded MongoDB...`);
   }
 
-  // Dev convenience: spin up a local, persistent embedded MongoDB (mongodb-memory-server).
+  return startEmbedded();
+}
+
+async function startEmbedded() {
   const { MongoMemoryServer } = await import('mongodb-memory-server');
   const path = await import('node:path');
   const dbPath = path.resolve(process.cwd(), '.data/mongo');
+  await mkdir(dbPath, { recursive: true });
   const mongod = await MongoMemoryServer.create({
-    instanceOptions: { dbPath, storageEngine: 'wiredTiger' },
+    instance: { dbPath, storageEngine: 'wiredTiger' },
     binary: { version: '7.0.14' },
   });
   await mongoose.connect(mongod.getUri('bookit'), { autoIndex: true });
@@ -40,6 +47,10 @@ export async function connectDB() {
 }
 
 export async function disconnectDB() {
+  // MongoMemoryServer force-stops mongod on Windows, so flush pending writes first.
+  if (global.__MONGOD && mongoose.connection.readyState === 1) {
+    await mongoose.connection.getClient().db('admin').command({ fsync: 1 });
+  }
   await mongoose.disconnect();
   if (global.__MONGOD) await global.__MONGOD.stop();
 }

@@ -8,6 +8,7 @@ import { emitAvailability, emitToUser } from '../sockets/emitter.js';
 import { enqueueEmail } from './mail.service.js';
 import { audit } from './audit.service.js';
 import { cacheDeletePrefix } from '../utils/cache.js';
+import { publicize } from '../utils/serialize.js';
 
 export async function joinWaitlist({ userId, eventId, tierId, quantity }) {
   const event = await Event.findById(eventId);
@@ -19,17 +20,30 @@ export async function joinWaitlist({ userId, eventId, tierId, quantity }) {
     throw ApiError.conflict('Seats are still available — no waitlist needed', 'NOT_SOLD_OUT');
   }
 
+  const now = new Date();
   const entry = await Waitlist.findOneAndUpdate(
     { user: userId, event: eventId, tierId },
-    { $set: { quantity, status: 'waiting' }, $unset: { promotedAt: 1 } },
-    { upsert: true, new: true },
+    [
+      {
+        $set: {
+          quantity,
+          status: 'waiting',
+          createdAt: {
+            $cond: [{ $eq: ['$status', 'waiting'] }, { $ifNull: ['$createdAt', now] }, now],
+          },
+          updatedAt: now,
+        },
+      },
+      { $unset: 'promotedAt' },
+    ],
+    { upsert: true, new: true, timestamps: false },
   );
 
   const position = await Waitlist.countDocuments({
     event: eventId,
     tierId,
     status: 'waiting',
-    createdAt: { $lt: entry.createdAt },
+    $or: [{ createdAt: { $lt: entry.createdAt } }, { createdAt: entry.createdAt, _id: { $lt: entry._id } }],
   });
 
   return { entry: entry.toJSON(), position: position + 1 };
@@ -47,9 +61,11 @@ export async function leaveWaitlist({ userId, eventId, tierId }) {
 
 export async function myWaitlist(userId) {
   await sweepPromotable();
-  return Waitlist.find({ user: userId, status: 'waiting' })
+  const entries = await Waitlist.find({ user: userId, status: 'waiting' })
     .sort({ createdAt: -1 })
-    .populate({ path: 'event', select: 'title startsAt images location category tiers' });
+    .populate({ path: 'event', select: 'title startsAt images location category tiers' })
+    .lean();
+  return publicize(entries);
 }
 
 // If seats are free and someone is waiting, they should not wait for the next

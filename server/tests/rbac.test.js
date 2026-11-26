@@ -100,6 +100,16 @@ describe('RBAC', () => {
     const pending = await request(app).get('/api/v1/admin/events/pending').set(auth(admin));
     expect(pending.status).toBe(200);
     expect(Array.isArray(pending.body.data)).toBe(true);
+    expect(pending.body.data.length).toBeGreaterThan(0);
+    for (const event of pending.body.data) {
+      expect(typeof event.id).toBe('string');
+      expect(event.organizer.id).toBeDefined();
+      expect(event.tiers.length).toBeGreaterThan(0);
+      for (const tier of event.tiers) {
+        expect(typeof tier.id).toBe('string');
+        expect(tier._id).toBeUndefined();
+      }
+    }
   });
 
   it('lets an admin approve a pending event so it becomes bookable', async () => {
@@ -114,6 +124,26 @@ describe('RBAC', () => {
       .set(auth(admin));
     expect(approve.status).toBe(200);
     expect(approve.body.data.status).toBe('published');
+  });
+
+  it('lets an admin reject a pending event with a reason', async () => {
+    const created = await request(app)
+      .post('/api/v1/events')
+      .set(auth(organizerB))
+      .send(eventBody({ title: 'Needs Changes' }));
+    const eventId = created.body.data.id;
+    const reason = 'Please add a detailed agenda.';
+
+    const reject = await request(app)
+      .patch(`/api/v1/admin/events/${eventId}/reject`)
+      .set(auth(admin))
+      .send({ reason });
+    expect(reject.status).toBe(200);
+    expect(reject.body.data.status).toBe('rejected');
+    expect(reject.body.data.rejectionReason).toBe(reason);
+
+    const publicView = await request(app).get(`/api/v1/events/${eventId}`);
+    expect(publicView.status).toBe(404);
   });
 
   it('blocks a user from changing roles via admin endpoints', async () => {

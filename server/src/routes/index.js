@@ -8,7 +8,7 @@ import * as events from '../controllers/event.controller.js';
 import * as bookings from '../controllers/booking.controller.js';
 import * as admin from '../controllers/admin.controller.js';
 import {
-  registerSchema, loginSchema, eventListQuerySchema, createEventSchema, updateEventSchema,
+  registerSchema, loginSchema, refreshSchema, eventListQuerySchema, createEventSchema, updateEventSchema,
   createBookingSchema, payBookingSchema, joinWaitlistSchema, createPromoSchema, validatePromoSchema,
   applyPromoSchema, rejectEventSchema, roleChangeSchema, activeChangeSchema, listUsersQuerySchema,
   auditLogQuerySchema,
@@ -20,7 +20,7 @@ const router = Router();
 const authRouter = Router();
 authRouter.post('/register', authLimiter, validate({ body: registerSchema }), auth.register);
 authRouter.post('/login', authLimiter, validate({ body: loginSchema }), auth.login);
-authRouter.post('/refresh', auth.refresh);
+authRouter.post('/refresh', validate({ body: refreshSchema }), auth.refresh);
 authRouter.post('/logout', protect, auth.logout);
 authRouter.get('/me', protect, auth.me);
 router.use('/auth', authRouter);

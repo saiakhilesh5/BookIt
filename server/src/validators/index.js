@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { EVENT_CATEGORIES } from '../models/Event.js';
 
+const mobileClient = z.literal('mobile').optional();
+
 export const registerSchema = z.object({
   name: z.string().trim().min(2).max(80),
   email: z.string().trim().toLowerCase().email(),
@@ -11,11 +13,18 @@ export const registerSchema = z.object({
     .regex(/[a-zA-Z]/, 'Password must contain a letter')
     .regex(/[0-9]/, 'Password must contain a number'),
   role: z.enum(['user', 'organizer']).default('user'),
+  client: mobileClient,
 });
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
+  client: mobileClient,
+});
+
+export const refreshSchema = z.object({
+  refreshToken: z.string().min(16).max(200).optional(),
+  client: mobileClient,
 });
 
 export const eventListQuerySchema = z.object({
